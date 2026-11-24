@@ -104,7 +104,11 @@ main { padding: 0 16px calc(112px + var(--seg-baixo)); }
 .btn-redondo svg { width: 20px; height: 20px; }
 .btn-pilula { height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid var(--linha); background: var(--card); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
 .btn-pilula svg { width: 18px; height: 18px; }
-.sync { width: 8px; height: 8px; border-radius: 50%; background: var(--verde-barra); display: inline-block; transition: background .3s; flex-shrink: 0; }
+.sync { width: 8px; height: 8px; border-radius: 50%; background: var(--verde-barra); display: inline-block; transition: background .3s; flex-shrink: 0;
+  border: 0; padding: 0; cursor: pointer; position: relative; }
+.sync::after { content: ''; position: absolute; inset: -14px; }
+.sync.girando { animation: piscar 1s ease-in-out infinite; }
+@keyframes piscar { 50% { opacity: .25; transform: scale(.7); } }
 .sync.pendente { background: var(--amarelo); }
 .sync.offline { background: var(--vermelho); }
 
