@@ -2,7 +2,7 @@
 /* HRM Finance — app de controle financeiro pessoal
    Dados: Google Sheets (via Apps Script). Telas: este arquivo. */
 
-const VERSAO_APP = '2.8';
+const VERSAO_APP = '2.9';
 const NOME = 'Henrique';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -770,7 +770,16 @@ function painel() {
   <section class="heroi">
     <div class="rotulo">Na carteira</div>
     <div class="valor-grande num">${fmt(c.carteira)}</div>
-    ${(e => `<button class="especie" data-acao="editarEspecie">${icone.dinheiro}${e ? `<span><b class="num">${fmt(e)}</b> em espécie</span>` : '<span>Informar quanto está em espécie</span>'}</button>`)(num(d.config.especie))}
+    ${(e => {
+      if (!e) return `<button class="especie-vazio" data-acao="editarEspecie">+ Informar quanto está em espécie</button>`;
+      const banco = r2(Math.max(0, c.carteira - e)), pct = c.carteira > 0 ? Math.min(100, Math.max(0, e / c.carteira * 100)) : 100;
+      return `<button class="divisao" data-acao="editarEspecie" aria-label="Alterar valor em espécie">
+        <span class="div-barra"><i style="width:${pct.toFixed(1)}%"></i></span>
+        <span class="div-itens">
+          <span><em class="ponto ouro"></em>Em espécie <b class="num">${fmt(e)}</b></span>
+          <span><em class="ponto"></em>No banco <b class="num">${fmt(banco)}</b></span>
+        </span></button>`;
+    })(num(d.config.especie))}
     <div class="heroi-linha">
       <div><span>Entrou</span><b class="num">${fmt(c.entMes)}</b></div>
       <div><span>Saiu</span><b class="num">${fmt(c.saiMes)}</b></div>

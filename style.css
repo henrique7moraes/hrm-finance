@@ -156,10 +156,15 @@ h2 { font-size: 15px; margin: 22px 2px 10px; font-weight: 800; color: var(--text
 .heroi { background: var(--destaque); color: #FFFFFF; border-radius: 24px; padding: 20px 20px 18px; }
 .heroi .rotulo { font-size: 13px; font-weight: 600; opacity: .9; }
 .heroi .valor-grande { font-size: 32px; font-weight: 800; letter-spacing: -.8px; margin: 2px 0 4px; line-height: 1.15; }
-.heroi .especie { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 6px; padding: 5px 11px 5px 9px; border-radius: 999px;
-  background: rgba(255, 255, 255, .12); border: 1px solid rgba(232, 181, 74, .45); color: #FFFFFF; font: inherit; font-size: 13px; cursor: pointer; }
-.heroi .especie svg { width: 16px; height: 16px; fill: none; stroke: #E8B54A; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.heroi .especie b { font-weight: 700; }
+.heroi .especie-vazio { background: none; border: 0; padding: 2px 0; margin: 0 0 4px; color: #E8B54A; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.heroi .divisao { display: block; width: 100%; background: none; border: 0; padding: 4px 0 2px; margin: 4px 0 12px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.heroi .div-barra { display: block; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, .18); overflow: hidden; }
+.heroi .div-barra i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #E8B54A, #F3D27E); }
+.heroi .div-itens { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 12.5px; color: rgba(255, 255, 255, .85); }
+.heroi .div-itens > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.heroi .div-itens b { color: #FFFFFF; font-weight: 700; margin-left: 2px; }
+.heroi .ponto { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .45); flex: none; }
+.heroi .ponto.ouro { background: #E8B54A; }
 .heroi .rodape { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-top: 8px; }
 .heroi .mes-saldo { font-size: 12px; }
 .heroi .mes-saldo span { display: block; opacity: .85; }
