@@ -2,7 +2,7 @@
 /* HRM Finance — app de controle financeiro pessoal
    Dados: Google Sheets (via Apps Script). Telas: este arquivo. */
 
-const VERSAO_APP = '2.8';
+const VERSAO_APP = '2.9';
 const NOME = 'Henrique';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -261,11 +261,14 @@ function salvarFila() { lsSet('hrm_fila', S.fila); recalcular(); atualizarSync()
 /* ---------- comunicação com a planilha ---------- */
 async function chamar(acao, dados = {}, pin = S.pin, url = S.url) {
   let r;
+  const corpo = JSON.stringify({ pin, acao, dados });
   try {
     r = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ pin, acao, dados })
+      body: corpo,
+      // keepalive: o envio termina mesmo se o app for fechado logo depois de salvar
+      keepalive: corpo.length < 60000
     });
   } catch {
     const e = new Error('Sem conexão com a internet.'); e.offline = true; throw e;
@@ -331,7 +334,7 @@ async function processarFila() {
       lsSet('hrm_fila', S.fila);
       receber(d);
     }
-    S.status = 'ok';
+    S.status = 'ok'; S.ultimaSync = Date.now();
   } catch (e) {
     if (e.pin) { tratarErro(e); }
     else if (e.offline || !e.servidor) { S.status = e.offline ? 'offline' : 'erro'; }
@@ -347,12 +350,24 @@ async function processarFila() {
   }
 }
 
+const horaCurta = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+let buscando = false;
 async function atualizar(mostrar) {
   if (!S.url || !S.pin) return;
-  if (S.fila.length) return processarFila();
+  if (buscando) { if (mostrar) avisar('Já estou atualizando…'); return; }
+  buscando = true; atualizarSync();
+  try { await atualizarAgora(mostrar); } finally { buscando = false; atualizarSync(); }
+}
+async function atualizarAgora(mostrar) {
+  if (S.fila.length) {
+    // Envia primeiro o que está pendente; a resposta já traz tudo da planilha
+    await processarFila();
+    if (!S.fila.length && S.status === 'ok') { if (mostrar) avisar('Dados atualizados'); return; }
+    // Algo ficou preso na fila: busca a planilha mesmo assim, para ver o que veio do outro aparelho
+  }
   try {
     receber(await chamar('carregar'));
-    S.status = 'ok'; S.erroCarga = '';
+    S.status = 'ok'; S.erroCarga = ''; S.ultimaSync = Date.now();
     if (mostrar) avisar('Dados atualizados');
   } catch (e) {
     if (e.pin) return tratarErro(e);
@@ -454,7 +469,8 @@ function atualizarSync() {
   if (!el) return;
   el.className = 'sync' + (S.fila.length ? ' pendente' : (S.status === 'offline' || S.status === 'erro') ? ' offline' : '');
   el.title = S.fila.length ? `${S.fila.length} alteração(ões) aguardando envio`
-    : S.status === 'offline' ? 'Sem conexão' : S.status === 'erro' ? 'Erro ao sincronizar' : 'Sincronizado';
+    : S.status === 'offline' ? 'Sem conexão' : S.status === 'erro' ? 'Erro ao sincronizar' : 'Sincronizado' + (S.ultimaSync ? ' às ' + horaCurta(S.ultimaSync) : '');
+  el.classList.toggle('girando', !!(processando || buscando));
 }
 
 function mostrarMolde(v) {
@@ -478,7 +494,7 @@ function cabecalho(titulo, o = {}) {
       <div>${o.sobre ? `<span class="sobre">${esc(o.sobre)}</span>` : ''}<h1>${esc(titulo)}</h1></div>
     </div>
     <div class="cab-acoes">
-      <span class="sync" id="sync"></span>
+      <button class="sync" id="sync" data-acao="recarregar" aria-label="Atualizar dados"></button>
       ${o.extra || ''}
       ${o.voltar ? '' : `<button class="btn-redondo" data-acao="menu" aria-label="Mais opções">${icone.menu}</button>`}
     </div>
@@ -503,6 +519,7 @@ function fecharFolha(viaVoltar) {
   f.innerHTML = '';
   document.body.style.overflow = '';
   if (!viaVoltar && history.state && history.state.folha) { voltaProgramada = true; history.back(); }
+  setTimeout(renderSePendente, 0);
 }
 const folhaAberta = () => !$('#folha').hidden;
 
@@ -529,6 +546,7 @@ const icone = {
 
 /* ---------- render principal ---------- */
 function render() {
+  S.renderPendente = false;
   if (!S.url) return telaConectar();
   if (!S.pin) return telaPin();
   if (!S.dados) return telaCarregando();
@@ -579,8 +597,13 @@ function aoVoltar() {
 function renderSuave() {
   const ativo = document.activeElement;
   const digitando = ativo && /INPUT|TEXTAREA|SELECT/.test(ativo.tagName);
-  if (S.dados && S.url && S.pin && (folhaAberta() || S.view === 'lancar' || digitando)) { atualizarSync(); return; }
+  if (S.dados && S.url && S.pin && (folhaAberta() || S.view === 'lancar' || digitando)) { S.renderPendente = true; atualizarSync(); return; }
   render();
+}
+function renderSePendente() {
+  if (!S.renderPendente) return;
+  S.renderPendente = false;
+  renderSuave();
 }
 
 const ABAS = ['painel', 'fluxo', 'analise', 'orcamento'];
@@ -770,7 +793,16 @@ function painel() {
   <section class="heroi">
     <div class="rotulo">Na carteira</div>
     <div class="valor-grande num">${fmt(c.carteira)}</div>
-    ${(e => `<button class="especie" data-acao="editarEspecie">${icone.dinheiro}${e ? `<span><b class="num">${fmt(e)}</b> em espécie</span>` : '<span>Informar quanto está em espécie</span>'}</button>`)(num(d.config.especie))}
+    ${(e => {
+      if (!e) return `<button class="especie-vazio" data-acao="editarEspecie">+ Informar quanto está em espécie</button>`;
+      const banco = r2(Math.max(0, c.carteira - e)), pct = c.carteira > 0 ? Math.min(100, Math.max(0, e / c.carteira * 100)) : 100;
+      return `<button class="divisao" data-acao="editarEspecie" aria-label="Alterar valor em espécie">
+        <span class="div-barra"><i style="width:${pct.toFixed(1)}%"></i></span>
+        <span class="div-itens">
+          <span><em class="ponto ouro"></em>Em espécie <b class="num">${fmt(e)}</b></span>
+          <span><em class="ponto"></em>No banco <b class="num">${fmt(banco)}</b></span>
+        </span></button>`;
+    })(num(d.config.especie))}
     <div class="heroi-linha">
       <div><span>Entrou</span><b class="num">${fmt(c.entMes)}</b></div>
       <div><span>Saiu</span><b class="num">${fmt(c.saiMes)}</b></div>
@@ -2233,7 +2265,7 @@ function menuHtml() {
   <div class="secao">Este aparelho</div>
   <div class="card secao-card">
     ${item('Link para o celular', 'Abre o app já ligado à planilha (o PIN continua sendo pedido)', '<button class="chip pequeno" data-acao="copiarLink">Copiar</button>')}
-    ${item('Atualizar dados', 'Busca tudo da planilha de novo', '<button class="chip pequeno" data-acao="recarregar">Atualizar</button>')}
+    ${item('Atualizar dados', 'Busca tudo da planilha de novo' + (S.ultimaSync ? ` · última vez às ${horaCurta(S.ultimaSync)}` : ''), '<button class="chip pequeno" data-acao="recarregar">Atualizar</button>')}
     ${item('Desconectar', 'Remove o link e o PIN deste aparelho. Seus dados continuam na planilha.', '<button class="chip pequeno" data-acao="trocarPlanilha" style="color:var(--vermelho)">Sair</button>')}
   </div>
   <p class="muted pequeno" style="text-align:center;margin-top:20px">HRM Finance · versão ${VERSAO_APP}</p>`;
@@ -2696,7 +2728,7 @@ const ACOES = {
     try { await navigator.clipboard.writeText(link); avisar('Link copiado! Envie para o seu celular.'); }
     catch { prompt('Copie este link e abra no celular:', link); }
   },
-  recarregar() { atualizar(true); }
+  recarregar() { fecharFolha(); avisar('Atualizando…'); atualizar(true); }
 };
 
 /* ---------- eventos ---------- */
@@ -2762,10 +2794,16 @@ document.addEventListener('keydown', e => {
 
 window.addEventListener('online', () => { S.status = 'ok'; processarFila(); atualizar(); });
 window.addEventListener('offline', () => { S.status = 'offline'; atualizarSync(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizar(); });
-setInterval(() => { if (S.fila.length) processarFila(); }, 30000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') atualizar();
+  else if (S.fila.length) processarFila();
+});
+// Computador: ao voltar para a janela do app (a aba já estava visível)
+let ultimoFoco = 0;
+window.addEventListener('focus', () => { if (Date.now() - ultimoFoco > 15000) { ultimoFoco = Date.now(); atualizar(); } });
+setInterval(() => { if (S.fila.length) processarFila(); }, 15000);
 // Com o app aberto (no celular ou no computador), busca a cada minuto o que foi feito no outro aparelho
-setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine && !S.fila.length) atualizar(); }, 60000);
+setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine) atualizar(); }, 30000);
 
 /* ---------- início ---------- */
 (function iniciar() {
