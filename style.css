@@ -33,6 +33,7 @@
   --ic2: #1D4ED8; --bg2: #E3EDFC;
   --ic3: #6D28D9; --bg3: #EEE6FE;
   --ic4: #0E7490; --bg4: #DDF3F5;
+  --ic5: #A16207; --bg5: #FBF0D9;
   --cortina: rgba(5, 10, 20, .45);
   --raio: 20px;
   --sombra: 0 8px 24px rgba(15, 27, 45, .10);
@@ -72,6 +73,7 @@ html[data-tema="escuro"] {
   --ic2: #7FB8F0; --bg2: rgba(127, 184, 240, .14);
   --ic3: #C4A1FF; --bg3: rgba(196, 161, 255, .14);
   --ic4: #5EEAD4; --bg4: rgba(94, 234, 212, .12);
+  --ic5: #E8B54A; --bg5: rgba(232, 181, 74, .12);
   --cortina: rgba(0, 0, 0, .55);
   --sombra: 0 10px 30px rgba(0, 0, 0, .35);
   color-scheme: dark;
@@ -221,6 +223,7 @@ h2 { font-size: 15px; margin: 22px 2px 10px; font-weight: 800; color: var(--text
 .a2 { --c-bg: var(--bg2); --c-ic: var(--ic2); }
 .a3 { --c-bg: var(--bg3); --c-ic: var(--ic3); }
 .a4 { --c-bg: var(--bg4); --c-ic: var(--ic4); }
+.a5 { --c-bg: var(--bg5); --c-ic: var(--ic5); grid-column: 1 / -1; }
 
 /* ainda posso gastar */
 .posso { margin-top: 14px; display: flex; flex-direction: column; gap: 14px; }

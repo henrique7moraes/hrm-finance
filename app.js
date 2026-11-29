@@ -870,9 +870,15 @@ function painel() {
     ${atalho('a2', 'abrirCofrinhos', icone.porco, 'Cofrinhos', c.totalCofres, nCof ? `${nCof} cofrinho${nCof > 1 ? 's' : ''}` : 'criar o primeiro')}
     ${atalho('a3', 'abrirDizimos', icone.igreja, 'Fidelidade', c.reservado, c.reservado > 0 ? 'a enviar' : 'nada a enviar')}
     ${atalho('a4', 'abrirReceber', icone.receber, 'A receber', r2(c.aReceber + c.aReceberAvulso), recAb ? `${recAb} pendente${recAb > 1 ? 's' : ''}` : 'nada pendente')}
+    ${(() => {
+      // Cartão de crédito: um botão só, com o total das faturas (aberta e fechada) de todos os cartões
+      const ks = cartoes(d), is = ks.map(k => infoCartao(d, k));
+      const tot = r2(is.reduce((s, i) => s + i.aPagar + i.aberta, 0));
+      const prox = is.flatMap(i => [i.aPagar > 0 ? venceEm(i.ultimaFechada, i.k) : null, i.aberta > 0 ? venceEm(i.atual, i.k) : null]).filter(Boolean).sort()[0];
+      const det = !ks.length ? 'criar o primeiro' : `${ks.length} cartõ${ks.length > 1 ? 'es' : 'ão'} · ${prox ? 'próxima vence ' + diaMes(prox) : 'nada a pagar'}`;
+      return atalho('a5', 'abrirCartoes', icoCat('cartao'), 'Cartão de Crédito', tot, det);
+    })()}
   </div>
-
-  ${cartoes(d).map(k => blocoCartao(k, infoCartao(d, k), true)).join('')}
 
   ${cardPosso()}
 
