@@ -169,6 +169,28 @@ h2 { font-size: 15px; margin: 22px 2px 10px; font-weight: 800; color: var(--text
 .heroi .div-itens b { color: #FFFFFF; font-weight: 700; margin-left: 2px; }
 .heroi .ponto { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .45); flex: none; }
 .heroi .ponto.ouro { background: #E8B54A; }
+.cartao-cc { display: block; width: 100%; text-align: left; margin-top: 14px; border-radius: 22px; padding: 16px 18px; color: #FFFFFF; font: inherit;
+  background: linear-gradient(135deg, #1D2A33 0%, #0E1A22 55%, #2A2418 100%); box-shadow: 0 10px 28px rgba(3, 17, 26, .22); border: 1px solid rgba(232, 181, 74, .25); }
+.cartao-cc .cc-topo { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.cartao-cc .cc-nome { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
+.cartao-cc .cc-nome svg { width: 20px; height: 20px; stroke: #E8B54A; }
+.cartao-cc .cc-dias { font-size: 11.5px; color: rgba(255, 255, 255, .65); white-space: nowrap; }
+.cartao-cc .cc-linhas { display: flex; gap: 18px; margin-top: 12px; }
+.cartao-cc .cc-linhas > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cartao-cc .cc-linhas span { font-size: 12px; color: rgba(255, 255, 255, .7); }
+.cartao-cc .cc-linhas b { font-size: 20px; font-weight: 800; }
+.cartao-cc .cc-linhas small { font-size: 11.5px; color: rgba(255, 255, 255, .6); }
+.cartao-cc .cc-fechada b { color: #F3D27E; }
+.cartao-cc .cc-barra { height: 5px; border-radius: 999px; background: rgba(255, 255, 255, .14); overflow: hidden; margin-top: 14px; }
+.cartao-cc .cc-barra i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #E8B54A, #F3D27E); }
+.cartao-cc .cc-limite { display: flex; justify-content: space-between; margin-top: 7px; font-size: 12px; color: rgba(255, 255, 255, .7); }
+.cartao-cc .cc-limite b { color: #FFFFFF; }
+.cc-acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.cc-acoes .btn, .cc-acoes .btn.secundario { margin-top: 0; }
+.cc-fatura > div:first-child { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.cc-fatura b { font-size: 20px; font-weight: 800; }
+.chips.parcelas .chip { min-width: 48px; justify-content: center; }
+.duas-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .heroi .rodape { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-top: 8px; }
 .heroi .mes-saldo { font-size: 12px; }
 .heroi .mes-saldo span { display: block; opacity: .85; }

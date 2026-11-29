@@ -6,11 +6,11 @@
  * 3. Implante como "App da Web" (Executar como: Eu | Quem pode acessar: Qualquer pessoa).
  */
 const PIN = '0000';
-const VERSAO = 6;
+const VERSAO = 7;
 const CAT_DIZIMO = 'Dízimos e ofertas';
 
 const ABAS = {
-  Lancamentos:  ['id', 'dataHora', 'tipo', 'valor', 'categoria', 'pagamento', 'descricao', 'registro', 'origemId', 'parte', 'envioId'],
+  Lancamentos:  ['id', 'dataHora', 'tipo', 'valor', 'categoria', 'pagamento', 'descricao', 'registro', 'origemId', 'parte', 'envioId', 'parcelas', 'cartaoId'],
   Categorias:   ['tipo', 'nome', 'cor'],
   Cofrinhos:    ['id', 'nome', 'banco', 'meta', 'criadoEm'],
   MovCofrinhos: ['id', 'dataHora', 'cofrinhoId', 'tipo', 'valor', 'obs'],
@@ -80,7 +80,8 @@ function executar_(acao, d) {
       validarValor_(d.valor);
       atualizar_('Lancamentos', d.id, {
         dataHora: d.dataHora, tipo: d.tipo, valor: num_(d.valor),
-        categoria: d.categoria, pagamento: d.pagamento || '', descricao: d.descricao || ''
+        categoria: d.categoria, pagamento: d.pagamento || '', descricao: d.descricao || '',
+        parcelas: d.parcelas, cartaoId: d.cartaoId
       });
       if (d.dizimo !== undefined) ajustarSeparacao_(d, d.tipo === 'Entrada' && !!d.dizimo, d.tipo === 'Entrada' ? num_(d.oferta) : 0);
       if (d.receber !== undefined) {
@@ -308,7 +309,7 @@ function addLancamento_(d) {
   const nova = anexar_('Lancamentos', {
     id: d.id || novoId_(), dataHora: d.dataHora || agora_(), tipo: d.tipo,
     valor: num_(d.valor), categoria: d.categoria, pagamento: d.pagamento || '',
-    descricao: d.descricao || ''
+    descricao: d.descricao || '', parcelas: d.parcelas || '', cartaoId: d.cartaoId || ''
   });
   // Dízimo e oferta separados desta entrada (vêm prontos do app, para funcionar offline)
   if (d.tipo === 'Entrada' && Array.isArray(d.separacoes)) {
