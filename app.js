@@ -2,7 +2,7 @@
 /* HRM Finance — app de controle financeiro pessoal
    Dados: Google Sheets (via Apps Script). Telas: este arquivo. */
 
-const VERSAO_APP = '2.9';
+const VERSAO_APP = '3.0';
 const NOME = 'Henrique';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -18,11 +18,15 @@ const fmtSimples = v => Math.abs(r2(v) % 1) < 0.005 ? BRL_INTEIRO.format(r2(v)) 
 const fmtCurto = v => Math.abs(v) >= 10000 ? BRL_CURTO.format(v) : fmt(v);
 const sinal = v => (v > 0.004 ? '+' : v < -0.004 ? '−' : '') + fmt(Math.abs(v));
 
-const PAGAMENTOS = ['Pix', 'Débito', 'Dinheiro'];
+const PAGAMENTOS = ['Pix', 'Débito', 'Dinheiro', 'Crédito'];
+const CAT_FATURA = 'Fatura do cartão';
 const CAT_DIZIMO = 'Dízimos e ofertas';
 /* Dízimo = 10% arredondado para cima no centavo; a oferta começa igual ao dízimo e pode ser mudada */
 const dizimoDe = v => Math.ceil(Math.round(num(v) * 100) / 10) / 100;
 const ehSeparacao = l => !!l.origemId;
+/* Cartão de crédito: a compra é gasto no dia, mas só sai da carteira quando a fatura é paga */
+const ehFatura = l => l.tipo !== 'Entrada' && l.categoria === CAT_FATURA;
+const ehCredito = l => l.tipo !== 'Entrada' && l.pagamento === 'Crédito' && !ehFatura(l);
 // Dízimo/oferta lançado direto na Fidelidade: não há entrada de origem (o origemId é só o grupo do dízimo + oferta)
 const ehSepAvulsa = (d, l) => ehSeparacao(l) && !d.lancamentos.some(x => String(x.id) === String(l.origemId));
 // Valor a receber avulso (ex.: um serviço): não veio de uma saída; quando pago, vira uma entrada
@@ -48,6 +52,7 @@ const ICONES_CAT = [
   [/aliment|mercado|comida|refei/, SVG_CAT('<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2.5 3h2.6l2.6 12.2a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 1.9-1.5L21 7H6.1"/>')],
   [/transport|carro|combust|uber|moto/, SVG_CAT('<path d="M5 17h14M5 17a2 2 0 1 0 4 0M15 17a2 2 0 1 0 4 0"/><path d="M3 17v-4.5l2.2-5A2 2 0 0 1 7 6.3h10a2 2 0 0 1 1.8 1.2l2.2 5V17"/><path d="M3.5 12h17"/>')],
   [/dizimo|oferta|igreja/, null],
+  [/fatura|cartao|credito/, SVG_CAT('<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>')],
   [/lazer|social|passeio|divers/, SVG_CAT('<path d="M3 9a2 2 0 0 0 0 6v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3a2 2 0 0 0 0-6V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z"/><path d="M14 5v2M14 11v2M14 17v2"/>')],
   [/salario|trabalho|pro-?labore/, SVG_CAT('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>')],
   [/rendimento|juros|invest/, SVG_CAT('<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>')],
@@ -166,7 +171,8 @@ const PENDENTES = {
   editLancamento(d, f) {
     const l = d.lancamentos.find(x => mesmoId(x.id, f.id));
     if (!l) return;
-    const ent = { ...l, dataHora: f.dataHora, tipo: f.tipo, valor: num(f.valor), categoria: f.categoria, pagamento: f.pagamento || '', descricao: f.descricao || '' };
+    const ent = { ...l, dataHora: f.dataHora, tipo: f.tipo, valor: num(f.valor), categoria: f.categoria, pagamento: f.pagamento || '', descricao: f.descricao || '',
+      parcelas: f.parcelas !== undefined ? f.parcelas : l.parcelas, cartaoId: f.cartaoId !== undefined ? f.cartaoId : l.cartaoId };
     d.lancamentos = trocar(d.lancamentos, f.id, ent);
     const seps = d.lancamentos.filter(x => ehSeparacao(x) && mesmoId(x.origemId, f.id));
     if (f.dizimo !== undefined && !seps.some(x => x.envioId)) {
@@ -395,7 +401,7 @@ function receberPorLanc(d) {
   return m;
 }
 /* Gasto de verdade: o que foi pago menos o que vai voltar */
-const gastoLiquido = (l, rec) => r2(num(l.valor) - (l.tipo === 'Entrada' ? 0 : (rec[String(l.id)] || 0)));
+const gastoLiquido = (l, rec) => ehFatura(l) ? 0 : r2(num(l.valor) - (l.tipo === 'Entrada' ? 0 : (rec[String(l.id)] || 0)));
 
 function calcular(d, mes) {
   const ini = num(d.config.saldoInicial);
@@ -407,7 +413,7 @@ function calcular(d, mes) {
     const noMes = String(l.dataHora).slice(0, 7) === mes;
     if (l.tipo === 'Entrada') { ent += v; if (noMes) entMes += v; }
     else {
-      sai += v;
+      if (!ehCredito(l)) sai += v;
       const liq = gastoLiquido(l, rec);
       if (noMes && liq > 0) { saiMes += liq; porCat[l.categoria] = (porCat[l.categoria] || 0) + liq; }
     }
@@ -437,14 +443,62 @@ function calcular(d, mes) {
   const carteira = r2(ini + ent - sai - guard + resg + recebido);
   const totalCofres = r2(d.cofrinhos.reduce((s, c) => s + (saldoCofre[String(c.id)] || 0), 0));
   aReceber = r2(aReceber);
+  const devendoCartao = r2(cartoes(d).reduce((s, k) => s + infoCartao(d, k).devendo, 0));
   return {
-    carteira, totalCofres, aReceber, aReceberAvulso: r2(aReceberAvulso), total: r2(carteira + totalCofres + aReceber),
+    carteira, totalCofres, aReceber, aReceberAvulso: r2(aReceberAvulso), devendoCartao, total: r2(carteira + totalCofres + aReceber - devendoCartao),
     entMes: r2(entMes), saiMes: r2(saiMes), saldoMes: r2(entMes - saiMes),
     guardadoMes: r2(guardMes - resgMes), rendMes: r2(rendMes),
     porCat, saldoCofre, rendCofreMes, reservado, pendIgreja, dizimoRes, ofertaRes: r2(reservado - dizimoRes)
   };
 }
 const saldoDoCofre = id => r2(calcular(S.dados, chaveMes()).saldoCofre[String(id)] || 0);
+
+/* ---------- cartões de crédito ---------- */
+function cartoes(d = S.dados) {
+  try { const l = JSON.parse(d.config.cartoes || '[]'); return Array.isArray(l) ? l.filter(c => c && c.id) : []; } catch { return []; }
+}
+const acharCartao = (id, d = S.dados) => { const l = cartoes(d); return l.find(c => mesmoId(c.id, id)) || null; };
+/* Compra sem cartão escolhido (feita antes de ter vários) fica no primeiro cartão */
+const cartaoDaCompra = (l, d = S.dados) => { const l2 = cartoes(d); return (l.cartaoId && l2.find(c => mesmoId(c.id, l.cartaoId))) || l2[0] || null; };
+const diasNoMes = ym => { const [a, m] = ym.split('-').map(Number); return new Date(a, m, 0).getDate(); };
+/* Fatura (pelo mês em que fecha) em que cai uma compra: do dia do fechamento em diante, vai para a seguinte */
+const cicloDe = (dataHora, k) => (+String(dataHora).slice(8, 10) >= +k.fechamento ? mudaMes(String(dataHora).slice(0, 7), 1) : String(dataHora).slice(0, 7));
+const fechaEm = (ciclo, k) => `${ciclo}-${pad(Math.min(+k.fechamento, diasNoMes(ciclo)))}`;
+const venceEm = (ciclo, k) => { const ym = +k.vencimento > +k.fechamento ? ciclo : mudaMes(ciclo, 1); return `${ym}-${pad(Math.min(+k.vencimento, diasNoMes(ym)))}`; };
+const nParcelas = l => Math.max(1, Math.min(24, parseInt(l.parcelas, 10) || 1));
+function parcelasDe(l) {
+  const n = nParcelas(l), tot = Math.round(num(l.valor) * 100), base = Math.floor(tot / n);
+  return Array.from({ length: n }, (_, i) => ({ i, n, v: (i === n - 1 ? tot - base * (n - 1) : base) / 100 }));
+}
+const diaMes = iso => `${String(iso).slice(8, 10)}/${String(iso).slice(5, 7)}`;
+function infoCartao(d, k, hoje = isoLocal()) {
+  const atual = cicloDe(hoje, k);
+  const porCiclo = {};
+  let compras = 0, pago = 0;
+  const primeiro = (cartoes(d)[0] || {}).id, doCartao = l => mesmoId(l.cartaoId && acharCartao(l.cartaoId, d) ? l.cartaoId : primeiro, k.id);
+  for (const l of d.lancamentos) {
+    if (ehFatura(l)) { if (doCartao(l)) pago += num(l.valor); continue; }
+    if (!ehCredito(l) || !doCartao(l)) continue;
+    const c0 = cicloDe(l.dataHora, k);
+    for (const p of parcelasDe(l)) {
+      const ci = mudaMes(c0, p.i);
+      (porCiclo[ci] = porCiclo[ci] || []).push({ l, ...p });
+      compras += p.v;
+    }
+  }
+  const total = ci => r2((porCiclo[ci] || []).reduce((s, x) => s + x.v, 0));
+  // O que foi pago abate as faturas da mais antiga para a mais nova
+  let resta = r2(pago);
+  const pagoDe = {};
+  for (const ci of Object.keys(porCiclo).sort()) { const t = total(ci), u = Math.min(t, resta); pagoDe[ci] = r2(u); resta = r2(resta - u); }
+  const fechadas = Object.keys(porCiclo).filter(ci => ci < atual);
+  const aPagar = r2(fechadas.reduce((s, ci) => s + total(ci) - (pagoDe[ci] || 0), 0));
+  const aberta = r2(total(atual) - (pagoDe[atual] || 0));
+  const devendo = r2(Math.max(0, compras - pago));
+  const limite = num(k.limite);
+  return { k, atual, porCiclo, total, pagoDe, aPagar, aberta, devendo, limite,
+    disponivel: limite ? r2(limite - devendo) : null, ultimaFechada: mudaMes(atual, -1) };
+}
 
 function categorias(tipo) { return S.dados.categorias.filter(c => c.tipo === tipo); }
 function corCat(tipo, nome) {
@@ -556,7 +610,7 @@ function render() {
   mostrarMolde(true);
   if (S.view === 'lancar' && !S.form) S.form = novoForm();
   const views = { painel, fluxo, lancar, analise, economias, dizimos, receber: telaReceber,
-    orcamento: telaOrcamento, compromissos: telaCompromissos };
+    orcamento: telaOrcamento, compromissos: telaCompromissos, cartoes: telaCartoes };
   const tela = views[S.view] ? S.view : 'painel', main = $('#tela');
   main.dataset.tela = tela;
   main.innerHTML = (views[S.view] || painel)();
@@ -697,7 +751,8 @@ function itemLanc(l) {
   const entrada = l.tipo === 'Entrada';
   const t1 = l.descricao ? esc(l.descricao) : esc(l.categoria);
   const volta = l.tipo === 'Entrada' ? 0 : (receberPorLanc(S.dados)[String(l.id)] || 0);
-  const extras = [l.registro ? 'Nº ' + l.registro : '', l.descricao ? l.categoria : '', l.pagamento, hora(l.dataHora),
+  const pagTxt = ehCredito(l) ? ['Crédito', cartoes().length > 1 ? (cartaoDaCompra(l) || {}).nome : '', nParcelas(l) > 1 ? nParcelas(l) + 'x' : ''].filter(Boolean).join(' ') : l.pagamento;
+  const extras = [l.registro ? 'Nº ' + l.registro : '', l.descricao ? l.categoria : '', pagTxt, hora(l.dataHora),
     volta ? fmt(volta) + ' a receber' : ''].filter(Boolean).map(esc).join(' · ');
   return `
   <button class="item" data-acao="verLanc" data-id="${esc(l.id)}">
@@ -815,6 +870,14 @@ function painel() {
     ${atalho('a2', 'abrirCofrinhos', icone.porco, 'Cofrinhos', c.totalCofres, nCof ? `${nCof} cofrinho${nCof > 1 ? 's' : ''}` : 'criar o primeiro')}
     ${atalho('a3', 'abrirDizimos', icone.igreja, 'Fidelidade', c.reservado, c.reservado > 0 ? 'a enviar' : 'nada a enviar')}
     ${atalho('a4', 'abrirReceber', icone.receber, 'A receber', r2(c.aReceber + c.aReceberAvulso), recAb ? `${recAb} pendente${recAb > 1 ? 's' : ''}` : 'nada pendente')}
+    ${(() => {
+      // Cartão de crédito: um botão só, com o total das faturas (aberta e fechada) de todos os cartões
+      const ks = cartoes(d), is = ks.map(k => infoCartao(d, k));
+      const tot = r2(is.reduce((s, i) => s + i.aPagar + i.aberta, 0));
+      const prox = is.flatMap(i => [i.aPagar > 0 ? venceEm(i.ultimaFechada, i.k) : null, i.aberta > 0 ? venceEm(i.atual, i.k) : null]).filter(Boolean).sort()[0];
+      const det = !ks.length ? 'criar o primeiro' : `${ks.length} cartõ${ks.length > 1 ? 'es' : 'ão'} · ${prox ? 'próxima vence ' + diaMes(prox) : 'nada a pagar'}`;
+      return atalho('a5', 'abrirCartoes', icoCat('cartao'), 'Cartão de Crédito', tot, det);
+    })()}
   </div>
 
   ${cardPosso()}
@@ -973,7 +1036,7 @@ function folhaOrcamento() {
 function eventosCarteira(d) {
   const ev = [];
   const nomeCofre = id => (d.cofrinhos.find(c => String(c.id) === String(id)) || {}).nome || 'cofrinho';
-  for (const l of d.lancamentos) ev.push({ quando: String(l.dataHora), tipo: 'lanc', l, v: l.tipo === 'Entrada' ? num(l.valor) : -num(l.valor) });
+  for (const l of d.lancamentos) ev.push({ quando: String(l.dataHora), tipo: 'lanc', l, v: l.tipo === 'Entrada' ? num(l.valor) : ehCredito(l) ? 0 : -num(l.valor) });
   for (const m of d.movimentos) {
     if (m.tipo === 'Guardar' || m.tipo === 'Resgatar') ev.push({ quando: String(m.dataHora), tipo: 'mov', m, nome: nomeCofre(m.cofrinhoId), v: m.tipo === 'Guardar' ? -num(m.valor) : num(m.valor) });
   }
@@ -1323,11 +1386,13 @@ function relatorio() {
   const saldoIni = saldoAntes(ev, p.ini, ini);
   const doPer = ev.filter(e => dentro(e.quando));
   const saldoFim = doPer.length ? doPer[doPer.length - 1].saldo : saldoIni;
-  let entradas = 0, sua = 0, igreja = 0, aRec = 0, guard = 0, resg = 0, recebido = 0;
+  let entradas = 0, sua = 0, igreja = 0, aRec = 0, guard = 0, resg = 0, recebido = 0, noCartao = 0, faturas = 0;
   for (const e of doPer) {
     if (e.tipo === 'lanc') {
       if (e.l.tipo === 'Entrada') entradas += num(e.l.valor);
+      else if (ehFatura(e.l)) faturas += num(e.l.valor);
       else {
+        if (ehCredito(e.l)) noCartao += num(e.l.valor);
         const liq = gastoLiquido(e.l, rec);
         if (e.l.categoria === CAT_DIZIMO) igreja += liq; else sua += liq;
         aRec += r2(num(e.l.valor) - liq);
@@ -1371,6 +1436,8 @@ function relatorio() {
         ${linhaRec('Guardado nos cofrinhos', r2(guard), '−')}
         ${linhaRec('Resgatado dos cofrinhos', r2(resg), '+')}
         ${linhaRec('Recebido de volta', r2(recebido), '+')}
+        ${noCartao ? linhaRec('Compras no cartão (saem quando paga a fatura)', r2(noCartao), '+') : ''}
+        ${faturas ? linhaRec('Faturas do cartão pagas', r2(faturas), '−') : ''}
       </tbody>
       <tfoot><tr><td>= Saldo da carteira ${fimRotulo}</td><td class="n">${fmt(saldoFim)}</td></tr></tfoot>
     </table>
@@ -1571,10 +1638,30 @@ function folhaMenuCompromisso(id) {
     <button class="btn secundario" data-acao="fecharFolha">Fechar</button>`);
 }
 
+/* Cartão e parcelas, quando a forma de pagamento é Crédito */
+function caixaCredito(f) {
+  if (f.pagamento !== 'Crédito') return '';
+  const lista = cartoes();
+  if (!lista.length) return `<div class="card dica" style="margin-top:10px">${icoCat('cartao')}<div>Crie seu cartão para lançar no crédito.<br><button class="chip pequeno" style="margin-top:8px" data-acao="novoCartao">Criar cartão</button></div></div>`;
+  if (!lista.some(k => mesmoId(k.id, f.cartaoId))) f.cartaoId = lista[0].id;
+  const k = acharCartao(f.cartaoId);
+  const podeParcelar = S.dados.versao >= 7;
+  const opcoes = Array.from({ length: 12 }, (_, i) => i + 1);
+  const v = f.centavos / 100;
+  const ci = cicloDe(f.dataHora || isoLocal(), k);
+  return `
+  ${lista.length > 1 ? `<span class="rotulo-campo">Cartão</span>
+  <div class="chips">${lista.map(c => `<button class="chip ${mesmoId(c.id, f.cartaoId) ? 'on' : ''}" data-acao="escolherCartao" data-id="${esc(c.id)}">${esc(c.nome)}</button>`).join('')}</div>` : ''}
+  ${podeParcelar ? `<span class="rotulo-campo">Parcelas</span>
+  <div class="chips parcelas">${opcoes.map(n => `<button class="chip ${f.parcelas === n ? 'on' : ''}" data-acao="parcelas" data-n="${n}">${n === 1 ? 'À vista' : n + 'x'}</button>`).join('')}</div>` : ''}
+  <p class="muted pequeno" style="margin:8px 2px 0">${f.parcelas > 1 && v ? `${f.parcelas}x de ${fmt(parcelasDe({ valor: v, parcelas: f.parcelas })[0].v)} · ` : ''}Entra na fatura que vence em ${diaMes(venceEm(ci, k))}. Não sai da carteira agora.</p>`;
+}
+function atualizarCaixaCredito() { const c = $('#caixaCredito'); if (c && S.form) c.innerHTML = caixaCredito(S.form); }
+
 /* ---------- LANÇAR ---------- */
 function novoForm() {
   return { id: null, tipo: 'Saída', centavos: 0, categoria: null, catManual: false,
-    pagamento: lsGet('hrm_ultimo_pag', 'Pix'), descricao: '', dataHora: null,
+    pagamento: lsGet('hrm_ultimo_pag', 'Pix'), descricao: '', dataHora: null, parcelas: 1, cartaoId: lsGet('hrm_ultimo_cartao', ''),
     dizimo: null, oferta: null, temSep: false, sepEnviada: false, ofertaCentavos: 0, ofertaManual: false,
     receber: { modo: 'nao', pessoas: [], manual: false, travado: false } };
 }
@@ -1613,7 +1700,8 @@ function lancar() {
   <span class="rotulo-campo">Forma de pagamento</span>
   <div class="chips">
     ${PAGAMENTOS.map(p => `<button class="chip ${f.pagamento === p ? 'on' : ''}" data-acao="pag" data-nome="${p}">${p}</button>`).join('')}
-  </div>` : ''}
+  </div>
+  <div id="caixaCredito">${caixaCredito(f)}</div>` : ''}
 
   <label class="rotulo-campo" for="inDesc">Descrição <span class="muted">(opcional)</span></label>
   <input id="inDesc" class="campo" data-campo="descricao" list="sugDesc" autocomplete="off"
@@ -1808,6 +1896,107 @@ function sugerirCategoria(txt) {
 }
 
 /* ---------- ECONOMIAS ---------- */
+function folhaCartao(id) {
+  const k = id ? acharCartao(id) : null;
+  abrirFolha(`
+    <h3>${k ? 'Editar cartão' : 'Novo cartão de crédito'}</h3>
+    <label class="rotulo-campo" for="inCartaoNome">Nome do cartão</label>
+    <input id="inCartaoNome" class="campo" placeholder="Ex.: Nubank, Inter, Itaú" autocomplete="off" value="${k ? esc(k.nome) : ''}">
+    <div class="duas-col">
+      <div><label class="rotulo-campo" for="inCartaoFecha">Fatura fecha dia</label>
+      <input id="inCartaoFecha" class="campo" inputmode="numeric" placeholder="Ex.: 25" value="${k ? k.fechamento : ''}"></div>
+      <div><label class="rotulo-campo" for="inCartaoVence">Vence dia</label>
+      <input id="inCartaoVence" class="campo" inputmode="numeric" placeholder="Ex.: 5" value="${k ? k.vencimento : ''}"></div>
+    </div>
+    <label class="rotulo-campo" for="inCartaoLimite">Limite <span class="muted">(opcional)</span></label>
+    <div class="valor-entrada"><input id="inCartaoLimite" data-dinheiro inputmode="numeric" placeholder="R$ 0,00" autocomplete="off"
+      data-centavos="${k ? Math.round(num(k.limite) * 100) : 0}" value="${k && num(k.limite) ? fmt(num(k.limite)) : ''}"></div>
+    <p class="muted pequeno">Compras feitas a partir do dia do fechamento vão para a fatura seguinte.</p>
+    <button class="btn" data-acao="salvarCartao" data-id="${k ? esc(k.id) : ''}">${k ? 'Salvar' : 'Criar cartão'}</button>
+    ${k ? `<button class="btn secundario" data-acao="excluirCartao" data-id="${esc(k.id)}" style="color:var(--vermelho)">Excluir cartão</button>` : ''}
+    <button class="btn secundario" data-acao="fecharFolha">Cancelar</button>`, () => { if (!k) $('#inCartaoNome').focus(); });
+}
+
+function folhaPagarFatura(id) {
+  const k = acharCartao(id);
+  if (!k) return;
+  const i = infoCartao(S.dados, k);
+  const sugerido = i.aPagar > 0 ? i.aPagar : i.aberta;
+  abrirFolha(`
+    <h3>Pagar fatura · ${esc(k.nome)}</h3>
+    <p class="muted pequeno">${i.aPagar > 0 ? `Fatura fechada: <b>${fmt(i.aPagar)}</b>, vence em ${diaMes(venceEm(i.ultimaFechada, k))}.` : `Fatura aberta: <b>${fmt(i.aberta)}</b>, fecha em ${diaMes(fechaEm(i.atual, k))}.`}
+      O valor sai da carteira. Não conta como gasto de novo: as compras já contaram.</p>
+    <div class="valor-entrada"><input id="inPagFat" data-dinheiro inputmode="numeric" placeholder="R$ 0,00" autocomplete="off"
+      data-centavos="${Math.round(sugerido * 100)}" value="${sugerido ? fmt(sugerido) : ''}"></div>
+    <span class="rotulo-campo">Pago com</span>
+    <div class="chips">${['Pix', 'Débito', 'Dinheiro'].map((p, n) => `<button class="chip ${n === 0 ? 'on' : ''}" data-acao="pagFat" data-nome="${p}">${p}</button>`).join('')}</div>
+    <button class="btn" style="margin-top:18px" data-acao="salvarPagFatura" data-id="${esc(k.id)}">Registrar pagamento</button>
+    <button class="btn secundario" data-acao="fecharFolha">Cancelar</button>`);
+}
+
+/* Resumo de um cartão (Início e tela do cartão) */
+function blocoCartao(k, i, naHome) {
+  const usado = i.limite ? Math.min(100, Math.max(0, i.devendo / i.limite * 100)) : 0;
+  return `
+  <${naHome ? 'button' : 'div'} class="cartao-cc" ${naHome ? `data-acao="abrirCartoes" data-id="${esc(k.id)}"` : ''}>
+    <div class="cc-topo"><span class="cc-nome">${icoCat('cartao')}${esc(k.nome)}</span><span class="cc-dias">fecha dia ${k.fechamento} · vence dia ${k.vencimento}</span></div>
+    <div class="cc-linhas">
+      <div><span>Fatura aberta</span><b class="num">${fmt(i.aberta)}</b><small>vence ${diaMes(venceEm(i.atual, k))}</small></div>
+      ${i.aPagar > 0 ? `<div class="cc-fechada"><span>Fatura fechada</span><b class="num">${fmt(i.aPagar)}</b><small>vence ${diaMes(venceEm(i.ultimaFechada, k))}</small></div>` : ''}
+    </div>
+    ${i.limite ? `<div class="cc-barra"><i style="width:${usado.toFixed(1)}%"></i></div>
+    <div class="cc-limite"><span>Disponível <b class="num">${fmt(i.disponivel)}</b></span><span>Limite ${fmt(i.limite)}</span></div>` : ''}
+  </${naHome ? 'button' : 'div'}>`;
+}
+
+function telaCartoes() {
+  const lista = cartoes();
+  if (!lista.length) return `
+  ${cabecalho('Cartões', { voltar: S.origem })}
+  <div class="card vazio">Nenhum cartão ainda. Crie um para lançar compras no crédito, com parcelas, e acompanhar a fatura.</div>
+  <button class="btn" style="margin-top:14px" data-acao="novoCartao">+ Novo cartão</button>`;
+  const k = acharCartao(S.cartaoVer) || lista[0];
+  const i = infoCartao(S.dados, k);
+  if (!S.faturaVer) S.faturaVer = i.aPagar > 0 ? i.ultimaFechada : i.atual;
+  const ci = S.faturaVer;
+  const itens = (i.porCiclo[ci] || []).slice().sort((a, b) => String(b.l.dataHora).localeCompare(String(a.l.dataHora)));
+  const tot = i.total(ci), pago = i.pagoDe[ci] || 0;
+  const situacao = ci >= i.atual ? (ci === i.atual ? 'Aberta' : 'Futura') : pago >= tot - 0.004 ? 'Paga' : pago > 0 ? 'Paga em parte' : 'Fechada';
+  const maiorCiclo = Object.keys(i.porCiclo).sort().pop() || i.atual;
+  const menorCiclo = Object.keys(i.porCiclo).sort()[0] || i.atual;
+  const linhaItem = x => {
+    const cor = corCat('Saída', x.l.categoria);
+    return `
+    <button class="item" data-acao="verLanc" data-id="${esc(x.l.id)}">
+      <span class="ico" style="background:${cor}26;color:${cor}">${icoCat(x.l.categoria)}</span>
+      <span class="meio"><div class="t1">${esc(x.l.descricao || x.l.categoria)}${x.l._pendente ? '<span class="tag-pend">enviando</span>' : ''}</div>
+      <div class="t2">${esc([dataCurta(x.l.dataHora), x.l.descricao ? x.l.categoria : '', x.n > 1 ? `parcela ${x.i + 1} de ${x.n}` : ''].filter(Boolean).join(' · '))}</div></span>
+      <span class="val num">−${fmt(x.v)}</span>
+    </button>`;
+  };
+  return `
+  ${cabecalho('Cartões', { voltar: S.origem })}
+  ${lista.length > 1 ? `<div class="chips" style="margin-bottom:12px">${lista.map(c => `<button class="chip ${mesmoId(c.id, k.id) ? 'on' : ''}" data-acao="verCartao" data-id="${esc(c.id)}">${esc(c.nome)}</button>`).join('')}</div>` : ''}
+  ${blocoCartao(k, i, false)}
+  <div class="cc-acoes">
+    <button class="btn" data-acao="pagarFatura" data-id="${esc(k.id)}">Pagar fatura</button>
+    <button class="btn secundario" data-acao="editarCartao" data-id="${esc(k.id)}">Editar cartão</button>
+  </div>
+  ${S.dados.versao < 7 ? '<div class="card dica" style="margin-top:12px">' + icone.dica + '<div>Para parcelar compras, atualize o código da planilha (te mando o passo a passo).</div></div>' : ''}
+
+  <div class="mes-nav" style="margin-top:18px">
+    <button data-acao="fatura" data-delta="-1" aria-label="Fatura anterior" ${ci <= menorCiclo ? 'disabled' : ''}>${icone.esq}</button>
+    <strong>Fatura de ${esc(nomeMes(venceEm(ci, k).slice(0, 7)))}</strong>
+    <button data-acao="fatura" data-delta="1" aria-label="Próxima fatura" ${ci >= maiorCiclo && ci >= i.atual ? 'disabled' : ''}>${icone.dir}</button>
+  </div>
+  <div class="card cc-fatura">
+    <div><span class="muted pequeno">${situacao} · fecha ${diaMes(fechaEm(ci, k))} · vence ${diaMes(venceEm(ci, k))}</span><b class="num">${fmt(tot)}</b></div>
+    ${pago > 0 && pago < tot - 0.004 ? `<div class="muted pequeno">Pago ${fmt(pago)} · falta ${fmt(r2(tot - pago))}</div>` : ''}
+  </div>
+  ${itens.length ? `<div class="card lista" style="margin-top:10px;padding:4px 0">${itens.map(linhaItem).join('')}</div>` : '<div class="card vazio" style="margin-top:10px">Nenhuma compra nesta fatura.</div>'}
+  <button class="btn secundario" style="margin-top:16px" data-acao="novoCartao">+ Novo cartão</button>`;
+}
+
 function economias() {
   const d = S.dados;
   const c = calcular(d, chaveMes());
@@ -2222,7 +2411,8 @@ function folhaVerLanc(id) {
     </div>
     <div class="card ver-dados">
       ${linha('Categoria', `<span class="bolinha" style="background:${cor}"></span>${esc(l.categoria)}`)}
-      ${l.pagamento ? linha('Forma de pagamento', esc(l.pagamento)) : ''}
+      ${l.pagamento ? linha('Forma de pagamento', esc(ehCredito(l) || ehFatura(l) ? [l.pagamento, (cartaoDaCompra(l) || {}).nome].filter(Boolean).join(' · ') : l.pagamento)) : ''}
+      ${ehCredito(l) && nParcelas(l) > 1 ? linha('Parcelas', `${nParcelas(l)}x de ${fmt(parcelasDe(l)[0].v)}`) : ''}
       ${linha('Data', `${esc(maiuscula(quando))} · ${hora(l.dataHora)}`)}
       ${l.registro ? linha('Registro', 'Nº ' + esc(l.registro)) : ''}
       ${sep && origem ? linha('Separado da entrada', `${esc(origem.descricao || origem.categoria)} · ${fmt(origem.valor)}`) : ''}
@@ -2254,6 +2444,11 @@ function menuHtml() {
   <div class="secao">Carteira</div>
   <div class="card secao-card">
     ${item('Saldo inicial', 'O que você tinha ao começar', `<button class="chip pequeno" data-acao="editarSaldoInicial">${fmt(num(d.config.saldoInicial))}</button>`)}
+  </div>
+
+  <div class="secao">Cartões de crédito</div>
+  <div class="card secao-card">
+    ${item('Cartões', cartoes(d).length ? cartoes(d).map(k => esc(k.nome)).join(', ') : 'Crie um cartão para lançar no crédito', `<button class="chip pequeno" data-acao="abrirCartoes">${cartoes(d).length ? 'Ver' : 'Criar'}</button>`)}
   </div>
 
   <div class="secao">Segurança</div>
@@ -2391,7 +2586,54 @@ const ACOES = {
     sugerirCategoria(S.form.descricao);
   },
   cat(el) { S.form.categoria = el.dataset.nome; S.form.catManual = true; marcarChips(); if (S.form.tipo === 'Entrada') atualizarCaixaDizimar(); },
-  pag(el) { S.form.pagamento = el.dataset.nome; marcarChips(); },
+  pag(el) { S.form.pagamento = el.dataset.nome; marcarChips(); atualizarCaixaCredito(); },
+  parcelas(el) { S.form.parcelas = +el.dataset.n; atualizarCaixaCredito(); },
+  escolherCartao(el) { S.form.cartaoId = el.dataset.id; atualizarCaixaCredito(); },
+  abrirCartoes(el) { if (el && el.dataset && el.dataset.id) S.cartaoVer = el.dataset.id; S.faturaVer = null; irPara('cartoes'); },
+  verCartao(el) { S.cartaoVer = el.dataset.id; S.faturaVer = null; render(); },
+  fatura(el) { S.faturaVer = mudaMes(S.faturaVer, +el.dataset.delta); render(); },
+  novoCartao() { folhaCartao(null); },
+  editarCartao(el) { folhaCartao(el.dataset.id); },
+  async salvarCartao(el) {
+    const id = el.dataset.id || uid();
+    const nome = $('#inCartaoNome').value.trim();
+    const fech = parseInt($('#inCartaoFecha').value, 10), venc = parseInt($('#inCartaoVence').value, 10);
+    if (!nome) return avisar('Dê um nome ao cartão.', true);
+    if (!(fech >= 1 && fech <= 31)) return avisar('Informe o dia em que a fatura fecha (1 a 31).', true);
+    if (!(venc >= 1 && venc <= 31)) return avisar('Informe o dia do vencimento (1 a 31).', true);
+    const k = { id, nome, fechamento: fech, vencimento: venc, limite: centavosDe($('#inCartaoLimite')) / 100 };
+    const lista = cartoes().filter(c => !mesmoId(c.id, id));
+    const antes = cartoes().findIndex(c => mesmoId(c.id, id));
+    lista.splice(antes < 0 ? lista.length : antes, 0, k);
+    if (await executar('setConfig', { chave: 'cartoes', valor: JSON.stringify(lista) }, antes < 0 ? `Cartão ${nome} criado` : 'Cartão atualizado')) {
+      fecharFolha();
+      S.cartaoVer = id; S.faturaVer = null;
+      if (S.form && S.view === 'lancar') { S.form.cartaoId = id; render(); } else if (S.view === 'cartoes') render(); else irPara('cartoes');
+    }
+  },
+  async excluirCartao(el) {
+    const k = acharCartao(el.dataset.id);
+    if (!k) return;
+    const usado = S.dados.lancamentos.some(l => (ehCredito(l) || ehFatura(l)) && mesmoId((cartaoDaCompra(l) || {}).id, k.id));
+    if (usado) return avisar('Este cartão já tem compras. Para tirá-lo, exclua antes as compras dele.', true);
+    if (!confirm(`Excluir o cartão ${k.nome}?`)) return;
+    if (await executar('setConfig', { chave: 'cartoes', valor: JSON.stringify(cartoes().filter(c => !mesmoId(c.id, k.id))) }, 'Cartão excluído')) { fecharFolha(); S.cartaoVer = null; render(); }
+  },
+  pagarFatura(el) { folhaPagarFatura(el.dataset.id); },
+  pagFat(el) { $$('#folha [data-acao="pagFat"]').forEach(b => b.classList.toggle('on', b === el)); },
+  async salvarPagFatura(el) {
+    const k = acharCartao(el.dataset.id);
+    const v = centavosDe($('#inPagFat')) / 100;
+    if (!k) return;
+    if (!v) return avisar('Informe o valor pago.', true);
+    const pag = ($('#folha [data-acao="pagFat"].on') || {}).dataset;
+    const dados = { id: uid(), dataHora: isoLocal(), tipo: 'Saída', valor: v, categoria: CAT_FATURA, pagamento: pag ? pag.nome : 'Pix',
+      descricao: 'Fatura ' + k.nome, cartaoId: k.id };
+    enfileirar({ acao: 'addLancamento', dados });
+    fecharFolha();
+    avisar(`Pagamento de ${fmt(v)} da fatura registrado`);
+    render(); processarFila();
+  },
   async salvarLanc() {
     const f = S.form;
     if (!f.centavos) { avisar('Informe o valor.', true); const i = $('#inValor'); if (i) i.focus(); return; }
@@ -2401,6 +2643,12 @@ const ACOES = {
       categoria: f.categoria, pagamento: f.tipo === 'Saída' ? f.pagamento : '', descricao: f.descricao.trim()
     };
     if (f.tipo === 'Saída') lsSet('hrm_ultimo_pag', f.pagamento);
+    if (f.tipo === 'Saída' && f.pagamento === 'Crédito') {
+      if (!cartoes().length) return avisar('Crie seu cartão antes de lançar no crédito.', true);
+      dados.cartaoId = acharCartao(f.cartaoId) ? f.cartaoId : cartoes()[0].id;
+      dados.parcelas = S.dados.versao >= 7 ? f.parcelas || 1 : 1;
+      lsSet('hrm_ultimo_cartao', dados.cartaoId);
+    } else if (f.id) { dados.parcelas = ''; dados.cartaoId = ''; }
     const comDizimo = f.tipo === 'Entrada' && S.dados.versao >= 2 && !f.sepEnviada;
     const dizimo = comDizimo && liga(f, 'dizimo'), ofertar = comDizimo && liga(f, 'oferta');
     if (comDizimo) { const pref = lsGet('hrm_separar', {}); pref[f.categoria] = { dizimo, oferta: ofertar }; lsSet('hrm_separar', pref); }
@@ -2477,6 +2725,7 @@ const ACOES = {
     const oferta = seps.find(x => x.parte === 'Oferta'), ent = l.tipo === 'Entrada';
     S.form = { id: l.id, tipo: l.tipo, centavos: Math.round(num(l.valor) * 100), categoria: l.categoria, catManual: true,
       pagamento: l.pagamento || 'Pix', descricao: l.descricao || '', dataHora: l.dataHora,
+      parcelas: nParcelas(l), cartaoId: ehCredito(l) ? (cartaoDaCompra(l) || {}).id || '' : lsGet('hrm_ultimo_cartao', ''),
       dizimo: ent ? seps.some(x => x.parte === 'Dízimo') : null, oferta: ent ? !!oferta : null,
       temSep: seps.length > 0, sepEnviada: seps.some(x => x.envioId),
       ofertaCentavos: oferta ? Math.round(num(oferta.valor) * 100) : 0, ofertaManual: !!oferta,
